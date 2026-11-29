@@ -16,6 +16,8 @@ interface TarefexApi {
     @GET("recompensas") suspend fun recompensas(): List<Recompensa>
     @POST("recompensas/{id}/resgatar") suspend fun resgatar(@Path("id") id: String)
 
+    @POST("os") suspend fun criarOS(@Body body: NovaOS)
+
     // ---- Administrador (provisório) ----
     @GET("admin/dashboard") suspend fun admDashboard(): AdminDashboard
     @GET("admin/usuarios") suspend fun admUsuarios(): List<UsuarioAdm>

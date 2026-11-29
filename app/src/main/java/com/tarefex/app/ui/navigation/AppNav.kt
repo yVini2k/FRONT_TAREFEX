@@ -30,6 +30,7 @@ object Rotas {
     const val PERFIL = "perfil"
     const val PROGRESSO = "progresso"
     const val RECOMPENSAS = "recompensas"
+    const val CRIAR_OS = "criar_os"
     val comBarra = setOf(DASHBOARD, TAREFAS, CURSOS, PERFIL, PROGRESSO, RECOMPENSAS)
 
     // Administrador (todas começam com "adm_")
@@ -76,7 +77,7 @@ fun AppNav() {
         containerColor = Lavanda,
         contentWindowInsets = WindowInsets(0),
         bottomBar = {
-            if (barraAluno) BarraInferior(rota, aoIr = { nav.irPara(it, Rotas.DASHBOARD) }, aoClicarMais = { /* TODO: ação do botão + */ })
+            if (barraAluno) BarraInferior(rota, aoIr = { nav.irPara(it, Rotas.DASHBOARD) }, aoClicarMais = { nav.navigate(Rotas.CRIAR_OS) { launchSingleTop = true } })
             else if (barraAdmin) BarraAdmin(abaAdmin(rota), aoIr = { nav.irPara(it, Rotas.ADM_DASH) })
         }
     ) { padding ->
@@ -131,6 +132,11 @@ fun AppNav() {
                     }
                 })
                 PerfilScreen(vm, aoSair = { sair() })
+            }
+
+            composable(Rotas.CRIAR_OS) {
+                val vm = viewModel<CriarOSViewModel>(factory = vmFactory { CriarOSViewModel(c.os) })
+                CriarOSScreen(vm, aoConcluir = { nav.popBackStack() }, aoVoltar = { nav.popBackStack() })
             }
 
             // ---------- Administrador ----------

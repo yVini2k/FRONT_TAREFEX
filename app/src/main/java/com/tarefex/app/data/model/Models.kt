@@ -36,3 +36,17 @@ data class PerfilData(val usuario: Usuario, val resgatadas: List<Recompensa>)
 data class LoginRequest(val email: String, val senha: String)
 data class RegisterRequest(val nome: String, val email: String, val senha: String)
 data class AuthResponse(val token: String, val usuario: Usuario)
+
+// ---------- Ordem de Serviço (OS) ----------
+data class NovaOS(
+    val titulo: String, val area: String, val skill: String,
+    val data: String,            // dd/MM/yyyy
+    val descricao: String,
+    val arquivoUri: String? = null, val arquivoNome: String? = null
+)
+
+/** Opções dos dropdowns (Frame 10 = áreas, Frame 11 = skills no Figma). */
+object OpcoesOS {
+    val areas = listOf("Administração", "Desenvolvimento", "Recursos Humanos", "Marketing", "Financeiro")
+    val skills = listOf("Organização", "Comunicação", "Tecnologia", "Liderança", "Trabalho em Equipe")
+}
