@@ -110,6 +110,22 @@ class RemoteRecompensasRepository(private val api: TarefexApi) : RecompensasRepo
     }
 }
 
+class RemoteRecuperacaoSenhaRepository(private val api: TarefexApi) : RecuperacaoSenhaRepository {
+    override suspend fun solicitar(nome: String, email: String, perfil: String) = request {
+        val resposta = api.criarSolicitacaoRecuperacaoSenha(
+            CriarSolicitacaoRecuperacaoSenhaRequest(nome.trim(), email.trim(), perfil)
+        )
+        if (!resposta.isSuccessful) throw HttpException(resposta)
+        Unit
+    }
+
+    override suspend fun listarPendentes() = request { api.solicitacoesRecuperacaoSenha() }
+    override suspend fun marcarAtendida(id: Long, novaSenha: String) = request {
+        api.marcarSolicitacaoRecuperacaoAtendida(id, RedefinirSenhaSolicitacaoRequest(novaSenha))
+        Unit
+    }
+}
+
 internal suspend fun <T> request(chamada: suspend () -> T): Result<T> = try {
     Result.success(chamada())
 } catch (cancelamento: CancellationException) {

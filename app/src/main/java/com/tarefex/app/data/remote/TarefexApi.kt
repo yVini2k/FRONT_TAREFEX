@@ -48,4 +48,14 @@ interface TarefexApi {
 
     @GET("departamentos") suspend fun departamentos(@Query("ativo") ativo: Boolean? = null): List<DepartamentoOpcao>
     @GET("skills") suspend fun skills(): List<SkillOpcao>
+
+    @POST("solicitacoes-recuperacao-senha")
+    suspend fun criarSolicitacaoRecuperacaoSenha(@Body body: CriarSolicitacaoRecuperacaoSenhaRequest): retrofit2.Response<Unit>
+    @GET("solicitacoes-recuperacao-senha")
+    suspend fun solicitacoesRecuperacaoSenha(): List<ApiSolicitacaoRecuperacaoSenhaResponse>
+    @PATCH("solicitacoes-recuperacao-senha/{id}/atendida")
+    suspend fun marcarSolicitacaoRecuperacaoAtendida(
+        @Path("id") id: Long,
+        @Body body: RedefinirSenhaSolicitacaoRequest
+    ): ApiSolicitacaoRecuperacaoSenhaResponse
 }

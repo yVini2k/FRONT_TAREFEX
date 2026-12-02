@@ -29,3 +29,8 @@ interface RecompensasRepository {
     suspend fun listar(): Result<List<Recompensa>>
     suspend fun resgatar(id: String): Result<Unit>
 }
+interface RecuperacaoSenhaRepository {
+    suspend fun solicitar(nome: String, email: String, perfil: String): Result<Unit>
+    suspend fun listarPendentes(): Result<List<com.tarefex.app.data.remote.ApiSolicitacaoRecuperacaoSenhaResponse>>
+    suspend fun marcarAtendida(id: Long, novaSenha: String): Result<Unit>
+}

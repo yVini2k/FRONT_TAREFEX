@@ -14,6 +14,8 @@ import com.tarefex.app.data.model.CheckoutCursoLocal
 import com.tarefex.app.data.repository.AuthRepository
 import com.tarefex.app.data.repository.CursosRepository
 import com.tarefex.app.data.repository.TarefasRepository
+import com.tarefex.app.data.repository.RecuperacaoSenhaRepository
+import com.tarefex.app.data.remote.ApiSolicitacaoRecuperacaoSenhaResponse
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -63,6 +65,64 @@ class LoginViewModel(private val auth: AuthRepository) : ViewModel() {
             carregando = false
         }
     }
+}
+
+class RecuperacaoSenhaViewModel(private val repo: RecuperacaoSenhaRepository) : ViewModel() {
+    var nome by mutableStateOf("")
+    var email by mutableStateOf("")
+    var perfil by mutableStateOf("APRENDIZ")
+    var enviando by mutableStateOf(false)
+    var erro by mutableStateOf<String?>(null)
+        private set
+    var sucesso by mutableStateOf(false)
+        private set
+
+    fun validarCampos(): Boolean {
+        erro = null
+        if (nome.isBlank() || email.isBlank()) {
+            erro = "Preencha seu nome e e-mail."
+            return false
+        }
+        if (!android.util.Patterns.EMAIL_ADDRESS.matcher(email.trim()).matches()) {
+            erro = "Digite um endereço de e-mail válido."
+            return false
+        }
+        return true
+    }
+
+    fun enviar() {
+        if (!validarCampos()) return
+        viewModelScope.launch {
+            enviando = true
+            repo.solicitar(nome, email, perfil).onSuccess { sucesso = true }
+                .onFailure { erro = it.message ?: "Não foi possível enviar a solicitação." }
+            enviando = false
+        }
+    }
+}
+
+class SolicitacoesRecuperacaoViewModel(private val repo: RecuperacaoSenhaRepository) : ViewModel() {
+    private val _state = MutableStateFlow<UiState<List<ApiSolicitacaoRecuperacaoSenhaResponse>>>(UiState.Loading)
+    val state: StateFlow<UiState<List<ApiSolicitacaoRecuperacaoSenhaResponse>>> = _state.asStateFlow()
+    var processandoId by mutableStateOf<Long?>(null)
+        private set
+    var erroAcao by mutableStateOf<String?>(null)
+        private set
+    init { carregar() }
+    fun carregar() { viewModelScope.launch {
+        repo.listarPendentes().fold({ _state.value = UiState.Success(it) }, {
+            if (_state.value !is UiState.Success) _state.value = UiState.Error(it.message ?: "Não foi possível carregar os pedidos.")
+        })
+    } }
+    fun redefinirSenhaEAtender(id: Long, novaSenha: String, aoConcluir: () -> Unit) { viewModelScope.launch {
+        processandoId = id
+        erroAcao = null
+        repo.marcarAtendida(id, novaSenha).fold({
+            carregar()
+            aoConcluir()
+        }, { erroAcao = it.message ?: "Não foi possível redefinir a senha." })
+        processandoId = null
+    } }
 }
 
 class TarefasViewModel(private val repo: TarefasRepository) : ViewModel() {

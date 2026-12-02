@@ -32,6 +32,7 @@ import com.tarefex.app.viewmodel.OrdemServicoDetalheViewModel
 import com.tarefex.app.viewmodel.UiState
 import java.util.Calendar
 import java.util.Locale
+import kotlinx.coroutines.delay
 
 private val statusOS = listOf("TODAS", "PENDENTE", "EM_ANALISE", "APROVADA", "REJEITADA")
 
@@ -44,9 +45,26 @@ fun OrdensServicoScreen(
 ) {
     val state by vm.state.collectAsState()
     var filtro by remember(gestor) { mutableStateOf(if (gestor) "PENDENTE" else "TODAS") }
-    LaunchedEffect(Unit) { vm.carregar() }
+    LaunchedEffect(vm, gestor) {
+        if (gestor) {
+            while (true) {
+                delay(15_000)
+                vm.carregar()
+            }
+        }
+    }
 
     val conteudo: @Composable ColumnScope.() -> Unit = {
+        if (gestor && vm.atualizando) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = Azul)
+                Spacer(Modifier.width(8.dp))
+                Text("Atualizando fila...", color = TextoSuave, fontSize = 12.sp)
+            }
+        }
+        if (gestor) vm.erroAtualizacao?.let { mensagem ->
+            TarefexCard { Text("Não foi possível atualizar a fila: $mensagem", color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
+        }
         if (!gestor && aoNova != null) {
             Button(
                 onClick = aoNova,
@@ -267,14 +285,11 @@ private fun <T> SeletorOS(
 fun OrdemServicoDetalheScreen(
     vm: OrdemServicoDetalheViewModel,
     gestor: Boolean,
-    aoVoltar: () -> Unit
+    aoVoltar: () -> Unit,
+    aoAtualizarLista: () -> Unit = {},
+    aoDecidir: (Int, String) -> Unit = { _, _ -> }
 ) {
     val state by vm.state.collectAsState()
-    var decisaoAberta by remember { mutableStateOf<String?>(null) }
-    var xpTexto by remember { mutableStateOf("") }
-    var pontosTexto by remember { mutableStateOf("") }
-    var comentario by remember { mutableStateOf("") }
-    var erroDialogo by remember { mutableStateOf<String?>(null) }
     val conteudo: @Composable ColumnScope.() -> Unit = {
         vm.erro?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
         EstadoTela(state, vm::carregar) { ordem ->
@@ -323,7 +338,7 @@ fun OrdemServicoDetalheScreen(
                 if (gestor && ordem.status == "PENDENTE") {
                     Spacer(Modifier.height(12.dp))
                     Button(
-                        onClick = vm::assumir,
+                        onClick = { vm.assumir(aoAtualizarLista) },
                         enabled = !vm.processando,
                         modifier = Modifier.fillMaxWidth().height(48.dp),
                         shape = RoundedCornerShape(12.dp),
@@ -338,13 +353,13 @@ fun OrdemServicoDetalheScreen(
                         Spacer(Modifier.height(12.dp))
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             OutlinedButton(
-                                onClick = { decisaoAberta = "REJEITADA"; erroDialogo = null },
+                                onClick = { aoDecidir(ordem.id, "REJEITADA") },
                                 enabled = !vm.processando,
                                 modifier = Modifier.weight(1f),
                                 shape = RoundedCornerShape(12.dp)
                             ) { Text("Rejeitar") }
                             Button(
-                                onClick = { decisaoAberta = "APROVADA"; erroDialogo = null },
+                                onClick = { aoDecidir(ordem.id, "APROVADA") },
                                 enabled = !vm.processando,
                                 modifier = Modifier.weight(1f),
                                 shape = RoundedCornerShape(12.dp),
@@ -362,64 +377,62 @@ fun OrdemServicoDetalheScreen(
 
     if (gestor) TelaAdmin("Detalhe da OS", "Análise da atividade", aoVoltar, conteudo)
     else TelaPadrao("Detalhe da OS", conteudo = conteudo)
+}
 
-    decisaoAberta?.let { tipo ->
-        val aprovacao = tipo == "APROVADA"
-        AlertDialog(
-            onDismissRequest = { if (!vm.processando) decisaoAberta = null },
-            title = { Text(if (aprovacao) "Aprovar OS" else "Rejeitar OS") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (aprovacao) {
-                        OutlinedTextField(
-                            value = xpTexto, onValueChange = { xpTexto = it.filter(Char::isDigit); erroDialogo = null },
-                            label = { Text("XP a conceder") }, singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-                        )
-                        OutlinedTextField(
-                            value = pontosTexto, onValueChange = { pontosTexto = it.filter(Char::isDigit); erroDialogo = null },
-                            label = { Text("Pontos a conceder") }, singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-                        )
-                        OutlinedTextField(
-                            value = comentario, onValueChange = { comentario = it },
-                            label = { Text("Comentário (opcional)") }
-                        )
-                    } else {
-                        OutlinedTextField(
-                            value = comentario, onValueChange = { comentario = it; erroDialogo = null },
-                            label = { Text("Motivo da rejeição") },
-                            minLines = 3
-                        )
-                    }
-                    erroDialogo?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
-                    vm.erro?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
+@Composable
+fun DecisaoOrdemServicoScreen(
+    vm: OrdemServicoDetalheViewModel,
+    tipo: String,
+    aoVoltar: () -> Unit,
+    aoConcluir: () -> Unit
+) {
+    val state by vm.state.collectAsState()
+    val aprovacao = tipo == "APROVADA"
+    var xpTexto by remember { mutableStateOf("") }
+    var pontosTexto by remember { mutableStateOf("") }
+    var comentario by remember { mutableStateOf("") }
+    var erro by remember { mutableStateOf<String?>(null) }
+    TelaAdmin(if (aprovacao) "Aprovar OS" else "Rejeitar OS", "Revise os dados antes de concluir", aoVoltar) {
+        vm.erro?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
+        EstadoTela(state, vm::carregar) { ordem ->
+            TarefexCard {
+                Text(ordem.titulo, fontWeight = FontWeight.Bold, fontSize = 17.sp, color = Navy)
+                LinhaOS("Aprendiz", ordem.aprendizNome ?: "Aprendiz ${ordem.aprendizId}")
+                LinhaOS("Departamento", ordem.departamentoNome ?: "Departamento ${ordem.departamentoId}")
+                LinhaOS("Skill", ordem.skillNome ?: "Skill ${ordem.skillId}")
+                LinhaOS("Data", ordem.dataAtividade)
+                Spacer(Modifier.height(8.dp))
+                Text(ordem.descricao, fontSize = 14.sp)
+            }
+            TarefexCard {
+                if (aprovacao) {
+                    OutlinedTextField(xpTexto, { xpTexto = it.filter(Char::isDigit); erro = null }, Modifier.fillMaxWidth(), label = { Text("XP a conceder") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
+                    OutlinedTextField(pontosTexto, { pontosTexto = it.filter(Char::isDigit); erro = null }, Modifier.fillMaxWidth(), label = { Text("Pontos a conceder") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
+                    OutlinedTextField(comentario, { comentario = it }, Modifier.fillMaxWidth(), label = { Text("Comentário (opcional)") }, minLines = 2)
+                } else {
+                    OutlinedTextField(comentario, { comentario = it; erro = null }, Modifier.fillMaxWidth(), label = { Text("Motivo da rejeição") }, minLines = 3)
                 }
-            },
-            confirmButton = {
-                TextButton(
+                erro?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
+                Button(
                     enabled = !vm.processando,
                     onClick = {
                         if (aprovacao) {
                             val xp = xpTexto.toIntOrNull()
                             val pontos = pontosTexto.toIntOrNull()
                             when {
-                                xp == null || pontos == null -> erroDialogo = "Informe valores numéricos para XP e pontos."
-                                xp < 0 || pontos < 0 -> erroDialogo = "XP e pontos devem ser iguais ou maiores que zero."
-                                else -> vm.decidir(
-                                    DecisaoOrdemServicoRequest("APROVADA", pontos, xp, comentario.trim().ifBlank { null })
-                                ) { decisaoAberta = null }
+                                xp == null || pontos == null -> erro = "Informe XP e pontos com valores iguais ou maiores que zero."
+                                else -> vm.decidir(DecisaoOrdemServicoRequest("APROVADA", pontos, xp, comentario.trim().ifBlank { null }), aoConcluir)
                             }
-                        } else {
-                            val motivo = comentario.trim()
-                            if (motivo.isBlank()) erroDialogo = "Informe o motivo da rejeição."
-                            else vm.decidir(DecisaoOrdemServicoRequest("REJEITADA", comentarioGestor = motivo)) { decisaoAberta = null }
-                        }
-                    }
-                ) { Text(if (aprovacao) "Confirmar aprovação" else "Confirmar rejeição") }
-            },
-            dismissButton = { TextButton(onClick = { decisaoAberta = null }) { Text("Cancelar") } }
-        )
+                        } else if (comentario.isBlank()) erro = "Informe o motivo da rejeição."
+                        else vm.decidir(DecisaoOrdemServicoRequest("REJEITADA", comentarioGestor = comentario.trim()), aoConcluir)
+                    },
+                    modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Navy)
+                ) {
+                    if (vm.processando) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    else Text(if (aprovacao) "Confirmar aprovação" else "Confirmar rejeição")
+                }
+            }
+        }
     }
 }
 

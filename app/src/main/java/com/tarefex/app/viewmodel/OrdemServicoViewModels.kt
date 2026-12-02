@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
 import java.text.SimpleDateFormat
 import java.util.Locale
 
@@ -24,19 +25,33 @@ class ListaOrdensServicoViewModel(
 ) : ViewModel() {
     private val _state = MutableStateFlow<UiState<List<OrdemServico>>>(UiState.Loading)
     val state: StateFlow<UiState<List<OrdemServico>>> = _state.asStateFlow()
+    var atualizando by mutableStateOf(false)
+        private set
+    var erroAtualizacao by mutableStateOf<String?>(null)
+        private set
+    private var carregamento: Job? = null
 
     init { carregar() }
 
     fun carregar() {
-        viewModelScope.launch {
-            _state.value = UiState.Loading
+        if (carregamento?.isActive == true) return
+        carregamento = viewModelScope.launch {
+            val estadoAnterior = _state.value
+            val temDados = estadoAnterior is UiState.Success
+            if (!temDados) _state.value = UiState.Loading
+            atualizando = true
             val resultado = if (gestor) repo.listarFilaGestor() else repo.listarMinhas()
-            _state.value = resultado.fold(
-                { UiState.Success(it) },
-                { UiState.Error(it.message ?: "Não foi possível carregar as OS") }
-            )
+            resultado.onSuccess {
+                erroAtualizacao = null
+                _state.value = UiState.Success(it)
+            }.onFailure {
+                val mensagem = it.message ?: "Não foi possível atualizar as OS."
+                if (temDados) erroAtualizacao = mensagem else _state.value = UiState.Error(mensagem)
+            }
+            atualizando = false
         }
     }
+
 }
 
 class NovaOrdemServicoViewModel(private val repo: OrdemServicoRepository) : ViewModel() {
@@ -160,8 +175,8 @@ class OrdemServicoDetalheViewModel(
         }
     }
 
-    fun assumir() {
-        executarAcao(acao = { repo.assumir(ordemId) })
+    fun assumir(aoConcluir: () -> Unit = {}) {
+        executarAcao(acao = { repo.assumir(ordemId) }, aoConcluir = aoConcluir)
     }
 
     fun decidir(decisao: DecisaoOrdemServicoRequest, aoConcluir: () -> Unit) {

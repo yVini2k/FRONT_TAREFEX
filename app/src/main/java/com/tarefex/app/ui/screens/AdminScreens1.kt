@@ -151,15 +151,9 @@ fun UsuariosScreen(vm: LoadViewModel<List<UsuarioAdm>>, aoAbrir: (String) -> Uni
 fun UsuarioPerfilScreen(
     vm: LoadViewModel<UsuarioAdm>,
     aoVoltar: () -> Unit,
-    aoSalvar: suspend (String, String, String) -> Result<Unit>
+    aoEditar: (String) -> Unit
 ) {
     val state by vm.state.collectAsState()
-    var mostrarEdicao by remember { mutableStateOf(false) }
-    var nome by remember { mutableStateOf("") }
-    var email by remember { mutableStateOf("") }
-    var erroEdicao by remember { mutableStateOf<String?>(null) }
-    var salvando by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
     TelaAdmin("Perfil do usuário", "Visão geral do desenvolvimento", aoVoltar) {
         EstadoTela(state, vm::carregar) { u ->
             TarefexCard {
@@ -196,43 +190,60 @@ fun UsuarioPerfilScreen(
                 u.ultimasAtividades.forEach { Text("• $it", fontSize = 13.sp, modifier = Modifier.padding(vertical = 4.dp)) }
             }
             Button(
-                onClick = { nome = u.nome; email = u.email; erroEdicao = null; mostrarEdicao = true },
+                onClick = { aoEditar(u.id) },
                 modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Navy)
-            ) { Text("Editar perfil") }
+            ) { Text("Editar usuário") }
         }
     }
-    if (mostrarEdicao) {
-        AlertDialog(
-            onDismissRequest = { if (!salvando) mostrarEdicao = false },
-            title = { Text("Editar usuário") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(nome, { nome = it; erroEdicao = null }, label = { Text("Nome") }, singleLine = true)
-                    OutlinedTextField(email, { email = it; erroEdicao = null }, label = { Text("E-mail") }, singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
-                    erroEdicao?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
+}
+
+@Composable
+fun EditarUsuarioScreen(
+    vm: LoadViewModel<UsuarioAdm>,
+    aoVoltar: () -> Unit,
+    aoSalvar: suspend (String, String, String) -> Result<Unit>,
+    aoConcluir: () -> Unit
+) {
+    val state by vm.state.collectAsState()
+    var erro by remember { mutableStateOf<String?>(null) }
+    var salvando by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    TelaAdmin("Editar usuário", "Atualize os dados da conta", aoVoltar) {
+        EstadoTela(state, vm::carregar) { usuario ->
+            var nome by remember(usuario.id) { mutableStateOf(usuario.nome) }
+            var email by remember(usuario.id) { mutableStateOf(usuario.email) }
+            TarefexCard {
+                Text("Dados da conta", fontWeight = FontWeight.Bold, color = Navy)
+                OutlinedTextField(nome, { nome = it; erro = null }, Modifier.fillMaxWidth(), label = { Text("Nome") }, singleLine = true)
+                OutlinedTextField(email, { email = it; erro = null }, Modifier.fillMaxWidth(), label = { Text("E-mail") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
+                erro?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
+                Button(
+                    enabled = !salvando,
+                    onClick = {
+                        val nomeValidado = nome.trim()
+                        val emailValidado = email.trim()
+                        when {
+                            nomeValidado.isBlank() -> erro = "Informe o nome."
+                            !android.util.Patterns.EMAIL_ADDRESS.matcher(emailValidado).matches() -> erro = "Informe um e-mail válido."
+                            else -> scope.launch {
+                                salvando = true
+                                aoSalvar(usuario.id, nomeValidado, emailValidado).fold(
+                                    { vm.carregar(); aoConcluir() },
+                                    { erro = it.message ?: "Não foi possível atualizar o usuário." }
+                                )
+                                salvando = false
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Navy)
+                ) {
+                    if (salvando) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    else Text("Salvar alterações")
                 }
-            },
-            confirmButton = {
-                TextButton(enabled = !salvando, onClick = {
-                    val nomeValidado = nome.trim()
-                    val emailValidado = email.trim()
-                    if (nomeValidado.isBlank()) { erroEdicao = "Informe o nome."; return@TextButton }
-                    if (!android.util.Patterns.EMAIL_ADDRESS.matcher(emailValidado).matches()) { erroEdicao = "Informe um e-mail válido."; return@TextButton }
-                    val usuario = (state as? UiState.Success)?.data ?: return@TextButton
-                    scope.launch {
-                        salvando = true
-                        aoSalvar(usuario.id, nomeValidado, emailValidado).fold(
-                            { mostrarEdicao = false; vm.carregar() },
-                            { erroEdicao = it.message ?: "Não foi possível atualizar o usuário." }
-                        )
-                        salvando = false
-                    }
-                }) { Text(if (salvando) "Salvando..." else "Salvar") }
-            },
-            dismissButton = { TextButton(enabled = !salvando, onClick = { mostrarEdicao = false }) { Text("Cancelar") } }
-        )
+            }
+        }
     }
 }
 

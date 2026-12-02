@@ -274,11 +274,50 @@ fun ConfiguracoesScreen(aoVoltar: () -> Unit) {
 }
 
 @Composable
-fun NotificacoesScreen(vm: LoadViewModel<List<NotificacaoAdm>>, aoVoltar: () -> Unit) {
+fun NotificacoesScreen(
+    vm: LoadViewModel<List<NotificacaoAdm>>,
+    aoVoltar: () -> Unit,
+    recuperacaoVm: SolicitacoesRecuperacaoViewModel? = null,
+    aoRedefinirSenha: (Long) -> Unit = {}
+) {
     val state by vm.state.collectAsState()
+    val pedidosState = recuperacaoVm?.state?.collectAsState()?.value
     var aba by remember { mutableIntStateOf(0) }
+    LaunchedEffect(recuperacaoVm) {
+        if (recuperacaoVm != null) while (true) {
+            kotlinx.coroutines.delay(15_000)
+            recuperacaoVm.carregar()
+        }
+    }
     TelaAdmin("Notificações", "Acompanhe eventos importantes", aoVoltar) {
-        AvisoDadosDemonstrativos("Estas notificações são exemplos locais e não representam eventos atuais da API.")
+        if (recuperacaoVm != null) {
+            SecaoTitulo("Pedidos de recuperação de acesso")
+            Text("Pedidos de recuperação enviados por aprendizes e estagiários. Abra um pedido para definir uma senha temporária e concluir o atendimento.", color = TextoSuave, fontSize = 12.sp)
+            when (val pedidos = pedidosState) {
+                is UiState.Loading -> CircularProgressIndicator()
+                is UiState.Error -> TarefexCard {
+                    Text(pedidos.mensagem, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                    TextButton(onClick = recuperacaoVm::carregar) { Text("Tentar novamente") }
+                }
+                is UiState.Success -> if (pedidos.data.isEmpty()) {
+                    TarefexCard { Text("Não há pedidos pendentes.", color = TextoSuave) }
+                } else pedidos.data.forEach { pedido ->
+                    TarefexCard {
+                        Text(pedido.nome, fontWeight = FontWeight.Bold, color = Navy)
+                        Text(pedido.email, color = TextoSuave, fontSize = 12.sp)
+                        Text("Perfil: ${if (pedido.perfil == "ESTAGIARIO") "Estagiário" else "Aprendiz"} · ${pedido.dataSolicitacao.substringBefore('T')}", fontSize = 11.sp, color = TextoSuave)
+                        Button(
+                            onClick = { aoRedefinirSenha(pedido.id) },
+                            enabled = recuperacaoVm.processandoId == null,
+                            colors = ButtonDefaults.buttonColors(containerColor = Navy)
+                        ) { Text("Redefinir senha") }
+                    }
+                }
+                null -> Unit
+            }
+            recuperacaoVm.erroAcao?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
+        }
+        AvisoDadosDemonstrativos("Os pedidos de recuperação acima vêm da API. As notificações gerais abaixo são exemplos locais.")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("Todas", "Sistema", "Usuários").forEachIndexed { i, t -> FilterChip(aba == i, { aba = i }, label = { Text(t) }) }
         }

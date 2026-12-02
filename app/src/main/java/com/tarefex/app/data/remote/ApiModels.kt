@@ -92,6 +92,22 @@ data class ApiResgateResponse(
 
 data class CriarResgateApiRequest(val recompensaId: Long, val quantidade: Int = 1)
 
+data class CriarSolicitacaoRecuperacaoSenhaRequest(
+    val nome: String,
+    val email: String,
+    val perfil: String
+)
+
+data class ApiSolicitacaoRecuperacaoSenhaResponse(
+    val id: Long,
+    val nome: String,
+    val email: String,
+    val perfil: String,
+    val status: String,
+    val dataSolicitacao: String
+)
+data class RedefinirSenhaSolicitacaoRequest(val novaSenha: String)
+
 fun ApiCursoResponse.paraCurso(possuiAcesso: Boolean = gratuito) = Curso(
     id = id.toString(),
     titulo = titulo,

@@ -21,6 +21,7 @@ class AppContainer(context: Context) {
     val tarefas: TarefasRepository = FakeTarefasRepository()
     val cursos: CursosRepository = if (fake) FakeCursosRepository() else RemoteCursosRepository(api)
     val recompensas: RecompensasRepository = if (fake) FakeRecompensasRepository() else RemoteRecompensasRepository(api)
+    val recuperacaoSenha: RecuperacaoSenhaRepository = RemoteRecuperacaoSenhaRepository(api)
     val os: OSRepository = FakeOSRepository()
     val ordensServico: OrdemServicoRepository = if (fake) {
         FakeOrdemServicoRepository(context, { auth.usuarioId() }, { auth.ehAdmin() }, fakeAdmin)
