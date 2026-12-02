@@ -113,6 +113,7 @@ private val itensAdm = listOf(
     ItemAdm(Rotas.ADM_DASH, "Dashboard", Icons.Filled.Dashboard),
     ItemAdm(Rotas.ADM_USUARIOS, "Usuários", Icons.Filled.People),
     ItemAdm(Rotas.ADM_CURSOS, "Cursos", Icons.Filled.MenuBook),
+    ItemAdm(Rotas.ADM_OS, "OS", Icons.Filled.Assignment),
     ItemAdm(Rotas.ADM_TAREFAS, "Tarefas", Icons.Filled.Checklist),
     ItemAdm(Rotas.ADM_MAIS, "Mais", Icons.Filled.MoreHoriz)
 )

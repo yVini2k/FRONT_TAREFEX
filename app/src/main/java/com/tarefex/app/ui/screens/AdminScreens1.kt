@@ -9,6 +9,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -21,6 +23,7 @@ import com.tarefex.app.ui.components.*
 import com.tarefex.app.ui.theme.*
 import com.tarefex.app.viewmodel.LoadViewModel
 import com.tarefex.app.viewmodel.UiState
+import kotlinx.coroutines.launch
 
 private val Vermelho = Color(0xFFD64545)
 
@@ -29,6 +32,7 @@ fun AdminDashboardScreen(vm: LoadViewModel<AdminDashboard>) {
     val state by vm.state.collectAsState()
     val dados = (state as? UiState.Success)?.data
     TelaAdmin("Olá, Admin", "Gestão de aprendizes" + (dados?.let { " · ${it.organizacao}" } ?: "")) {
+        AvisoDadosDemonstrativos("Os indicadores e atividades do painel de gestão ainda são demonstrativos.")
         EstadoTela(state, vm::carregar) { d ->
             SecaoTitulo("Indicadores")
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -144,8 +148,18 @@ fun UsuariosScreen(vm: LoadViewModel<List<UsuarioAdm>>, aoAbrir: (String) -> Uni
 }
 
 @Composable
-fun UsuarioPerfilScreen(vm: LoadViewModel<UsuarioAdm>, aoVoltar: () -> Unit) {
+fun UsuarioPerfilScreen(
+    vm: LoadViewModel<UsuarioAdm>,
+    aoVoltar: () -> Unit,
+    aoSalvar: suspend (String, String, String) -> Result<Unit>
+) {
     val state by vm.state.collectAsState()
+    var mostrarEdicao by remember { mutableStateOf(false) }
+    var nome by remember { mutableStateOf("") }
+    var email by remember { mutableStateOf("") }
+    var erroEdicao by remember { mutableStateOf<String?>(null) }
+    var salvando by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     TelaAdmin("Perfil do usuário", "Visão geral do desenvolvimento", aoVoltar) {
         EstadoTela(state, vm::carregar) { u ->
             TarefexCard {
@@ -160,6 +174,7 @@ fun UsuarioPerfilScreen(vm: LoadViewModel<UsuarioAdm>, aoVoltar: () -> Unit) {
                     }
                 }
             }
+            AvisoDadosDemonstrativos("A API fornece nome, e-mail, XP e pontos. Os demais indicadores deste perfil são demonstrativos.")
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Kpi(u.nivel.toString(), "Nível", Roxo, Modifier.weight(1f))
                 Kpi(u.xp.fmt(), "XP total", Azul, Modifier.weight(1f))
@@ -181,11 +196,43 @@ fun UsuarioPerfilScreen(vm: LoadViewModel<UsuarioAdm>, aoVoltar: () -> Unit) {
                 u.ultimasAtividades.forEach { Text("• $it", fontSize = 13.sp, modifier = Modifier.padding(vertical = 4.dp)) }
             }
             Button(
-                onClick = { /* TODO: tela de editar perfil (não veio no Figma) */ },
+                onClick = { nome = u.nome; email = u.email; erroEdicao = null; mostrarEdicao = true },
                 modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Navy)
             ) { Text("Editar perfil") }
         }
+    }
+    if (mostrarEdicao) {
+        AlertDialog(
+            onDismissRequest = { if (!salvando) mostrarEdicao = false },
+            title = { Text("Editar usuário") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(nome, { nome = it; erroEdicao = null }, label = { Text("Nome") }, singleLine = true)
+                    OutlinedTextField(email, { email = it; erroEdicao = null }, label = { Text("E-mail") }, singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
+                    erroEdicao?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !salvando, onClick = {
+                    val nomeValidado = nome.trim()
+                    val emailValidado = email.trim()
+                    if (nomeValidado.isBlank()) { erroEdicao = "Informe o nome."; return@TextButton }
+                    if (!android.util.Patterns.EMAIL_ADDRESS.matcher(emailValidado).matches()) { erroEdicao = "Informe um e-mail válido."; return@TextButton }
+                    val usuario = (state as? UiState.Success)?.data ?: return@TextButton
+                    scope.launch {
+                        salvando = true
+                        aoSalvar(usuario.id, nomeValidado, emailValidado).fold(
+                            { mostrarEdicao = false; vm.carregar() },
+                            { erroEdicao = it.message ?: "Não foi possível atualizar o usuário." }
+                        )
+                        salvando = false
+                    }
+                }) { Text(if (salvando) "Salvando..." else "Salvar") }
+            },
+            dismissButton = { TextButton(enabled = !salvando, onClick = { mostrarEdicao = false }) { Text("Cancelar") } }
+        )
     }
 }
 

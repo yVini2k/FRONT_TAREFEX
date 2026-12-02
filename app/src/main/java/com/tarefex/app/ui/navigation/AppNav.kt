@@ -6,6 +6,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import android.net.Uri
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -27,17 +29,21 @@ object Rotas {
     const val DASHBOARD = "dashboard"
     const val TAREFAS = "tarefas"
     const val CURSOS = "cursos"
+    const val RETORNO_PAGAMENTO = "retorno_pagamento/{resultado}"
     const val PERFIL = "perfil"
     const val PROGRESSO = "progresso"
     const val RECOMPENSAS = "recompensas"
     const val CRIAR_OS = "criar_os"
-    val comBarra = setOf(DASHBOARD, TAREFAS, CURSOS, PERFIL, PROGRESSO, RECOMPENSAS)
+    const val ORDENS_SERVICO = "ordens_servico"
+    const val ORDEM_SERVICO_DETALHE = "ordem_servico/{id}"
 
     // Administrador (todas começam com "adm_")
     const val ADM_DASH = "adm_dashboard"
     const val ADM_USUARIOS = "adm_usuarios"
     const val ADM_USUARIO = "adm_usuario/{id}"
     const val ADM_CURSOS = "adm_cursos"
+    const val ADM_OS = "adm_ordens_servico"
+    const val ADM_CURSO_FORM = "adm_curso_form"
     const val ADM_TAREFAS = "adm_tarefas"
     const val ADM_MAIS = "adm_mais"
     const val ADM_CONFIG = "adm_config"
@@ -45,6 +51,7 @@ object Rotas {
     const val ADM_RELATORIOS = "adm_relatorios"
     const val ADM_CADASTRO = "adm_cadastro"
     const val ADM_CADASTRO_OK = "adm_cadastro_ok"
+    val comBarra = setOf(DASHBOARD, TAREFAS, CURSOS, PERFIL, PROGRESSO, RECOMPENSAS, ORDENS_SERVICO)
     val semBarraAdmin = setOf(ADM_CADASTRO, ADM_CADASTRO_OK)
 }
 
@@ -62,11 +69,22 @@ private fun abaAdmin(rota: String?) = when (rota) {
 }
 
 @Composable
-fun AppNav() {
+fun AppNav(retornoUri: Uri?, aoConsumirRetorno: () -> Unit) {
     val c = (LocalContext.current.applicationContext as TarefexApp).container
     val nav = rememberNavController()
     val rota = nav.currentBackStackEntryAsState().value?.destination?.route
     val scope = rememberCoroutineScope()
+    val uriHandler = LocalUriHandler.current
+    var retornoPendente by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(retornoUri) {
+        val resultado = retornoUri?.lastPathSegment?.lowercase()
+        if (resultado == "sucesso" || resultado == "cancelado") {
+            retornoPendente = resultado
+            nav.navigate("retorno_pagamento/$resultado") { launchSingleTop = true }
+        }
+        if (retornoUri != null) aoConsumirRetorno()
+    }
 
     val barraAluno = rota in Rotas.comBarra
     val barraAdmin = rota != null && rota.startsWith("adm_") && rota !in Rotas.semBarraAdmin
@@ -77,7 +95,7 @@ fun AppNav() {
         containerColor = Lavanda,
         contentWindowInsets = WindowInsets(0),
         bottomBar = {
-            if (barraAluno) BarraInferior(rota, aoIr = { nav.irPara(it, Rotas.DASHBOARD) }, aoClicarMais = { nav.navigate(Rotas.CRIAR_OS) { launchSingleTop = true } })
+            if (barraAluno) BarraInferior(rota, aoIr = { nav.irPara(it, Rotas.DASHBOARD) }, aoClicarMais = { nav.navigate(Rotas.ORDENS_SERVICO) { launchSingleTop = true } })
             else if (barraAdmin) BarraAdmin(abaAdmin(rota), aoIr = { nav.irPara(it, Rotas.ADM_DASH) })
         }
     ) { padding ->
@@ -95,8 +113,27 @@ fun AppNav() {
             composable(Rotas.LOGIN) {
                 val vm = viewModel<LoginViewModel>(factory = vmFactory { LoginViewModel(c.auth) })
                 LoginScreen(vm, aoLogar = { admin ->
-                    nav.navigate(if (admin) Rotas.ADM_DASH else Rotas.DASHBOARD) { popUpTo(Rotas.LOGIN) { inclusive = true } }
+                    val destino = retornoPendente?.let { "retorno_pagamento/$it" }
+                        ?: if (admin) Rotas.ADM_DASH else Rotas.DASHBOARD
+                    nav.navigate(destino) { popUpTo(Rotas.LOGIN) { inclusive = true } }
                 })
+            }
+
+            composable(Rotas.RETORNO_PAGAMENTO, arguments = listOf(navArgument("resultado") { type = NavType.StringType })) { entry ->
+                val resultado = entry.arguments?.getString("resultado") ?: "cancelado"
+                RetornoPagamentoScreen(
+                    resultado = resultado,
+                    autenticado = c.auth.estaLogado(),
+                    buscarCompra = { id -> c.cursos.consultarCompra(id) },
+                    aoLogin = { nav.navigate(Rotas.LOGIN) },
+                    aoCursos = {
+                        retornoPendente = null
+                        nav.navigate(Rotas.CURSOS) {
+                            popUpTo(Rotas.RETORNO_PAGAMENTO) { inclusive = true }
+                            launchSingleTop = true
+                        }
+                    }
+                )
             }
 
             // ---------- Aprendiz ----------
@@ -109,8 +146,8 @@ fun AppNav() {
                 TarefasScreen(vm)
             }
             composable(Rotas.CURSOS) {
-                val vm = viewModel<LoadViewModel<List<Curso>>>(factory = vmFactory { LoadViewModel { c.cursos.listar() } })
-                CursosScreen(vm)
+                val vm = viewModel<CursosViewModel>(factory = vmFactory { CursosViewModel(c.cursos) })
+                CursosScreen(vm, abrirCheckout = { link -> uriHandler.openUri(link) })
             }
             composable(Rotas.PROGRESSO) {
                 val vm = viewModel<LoadViewModel<Progresso>>(factory = vmFactory { LoadViewModel { c.usuario.progresso() } })
@@ -118,10 +155,18 @@ fun AppNav() {
             }
             composable(Rotas.RECOMPENSAS) {
                 val vm = viewModel<LoadViewModel<List<Recompensa>>>(factory = vmFactory { LoadViewModel { c.recompensas.listar() } })
-                // TODO: saldo real vindo do usuário
-                RecompensasScreen(vm, saldo = 1250, aoResgatar = { id ->
-                    scope.launch { c.recompensas.resgatar(id); vm.carregar() }
-                })
+                var saldo by remember { mutableIntStateOf(0) }
+                var erroResgate by remember { mutableStateOf<String?>(null) }
+                LaunchedEffect(Unit) { saldo = c.usuario.perfil().getOrNull()?.pontos ?: 0 }
+                RecompensasScreen(vm, saldo = saldo, aoResgatar = { id ->
+                    scope.launch {
+                        erroResgate = null
+                        c.recompensas.resgatar(id).onSuccess {
+                            vm.carregar()
+                            saldo = c.usuario.perfil().getOrNull()?.pontos ?: saldo
+                        }.onFailure { erroResgate = it.message ?: "Não foi possível solicitar o resgate." }
+                    }
+                }, erroAcao = erroResgate)
             }
             composable(Rotas.PERFIL) {
                 val vm = viewModel<LoadViewModel<PerfilData>>(factory = vmFactory {
@@ -135,8 +180,26 @@ fun AppNav() {
             }
 
             composable(Rotas.CRIAR_OS) {
-                val vm = viewModel<CriarOSViewModel>(factory = vmFactory { CriarOSViewModel(c.os) })
-                CriarOSScreen(vm, aoConcluir = { nav.popBackStack() }, aoVoltar = { nav.popBackStack() })
+                val listaEntry = remember(nav) { nav.getBackStackEntry(Rotas.ORDENS_SERVICO) }
+                val listaVm = viewModel<ListaOrdensServicoViewModel>(viewModelStoreOwner = listaEntry, factory = vmFactory { ListaOrdensServicoViewModel(c.ordensServico, gestor = false) })
+                val vm = viewModel<NovaOrdemServicoViewModel>(factory = vmFactory { NovaOrdemServicoViewModel(c.ordensServico) })
+                NovaOrdemServicoScreen(vm, aoVoltar = { nav.popBackStack() }, aoConcluir = { listaVm.carregar(); nav.popBackStack() })
+            }
+            composable(Rotas.ORDENS_SERVICO) {
+                val vm = viewModel<ListaOrdensServicoViewModel>(factory = vmFactory { ListaOrdensServicoViewModel(c.ordensServico, gestor = false) })
+                OrdensServicoScreen(vm, gestor = false, aoAbrir = { nav.navigate("ordem_servico/$it") }, aoNova = { nav.navigate(Rotas.CRIAR_OS) })
+            }
+            composable(Rotas.ADM_OS) {
+                val vm = viewModel<ListaOrdensServicoViewModel>(factory = vmFactory { ListaOrdensServicoViewModel(c.ordensServico, gestor = true) })
+                OrdensServicoScreen(vm, gestor = true, aoAbrir = { nav.navigate("ordem_servico/$it") })
+            }
+            composable(Rotas.ORDEM_SERVICO_DETALHE, arguments = listOf(navArgument("id") { type = NavType.IntType })) { entry ->
+                val id = entry.arguments?.getInt("id") ?: return@composable
+                val gestor = c.auth.ehAdmin()
+                val vm = viewModel<OrdemServicoDetalheViewModel>(factory = vmFactory {
+                    OrdemServicoDetalheViewModel(c.ordensServico, id, gestor, c.auth.usuarioId())
+                })
+                OrdemServicoDetalheScreen(vm, gestor = gestor, aoVoltar = { nav.popBackStack() })
             }
 
             // ---------- Administrador ----------
@@ -151,11 +214,22 @@ fun AppNav() {
             composable(Rotas.ADM_USUARIO, arguments = listOf(navArgument("id") { type = NavType.StringType })) { entry ->
                 val id = entry.arguments?.getString("id") ?: ""
                 val vm = viewModel<LoadViewModel<UsuarioAdm>>(factory = vmFactory { LoadViewModel { c.admin.usuario(id) } })
-                UsuarioPerfilScreen(vm, aoVoltar = { nav.popBackStack() })
+                UsuarioPerfilScreen(vm, aoVoltar = { nav.popBackStack() }, aoSalvar = { usuarioId, nome, email ->
+                    c.admin.atualizarUsuario(usuarioId, nome, email)
+                })
             }
             composable(Rotas.ADM_CURSOS) {
-                val vm = viewModel<LoadViewModel<List<CursoAdm>>>(factory = vmFactory { LoadViewModel { c.admin.cursos() } })
-                CursosAdminScreen(vm)
+                val vm = viewModel<CursosAdminViewModel>(factory = vmFactory { CursosAdminViewModel(c.admin) })
+                CursosAdminScreen(vm,
+                    aoNovo = { nav.currentBackStackEntry?.savedStateHandle?.set("cursoEdicao", null); nav.navigate(Rotas.ADM_CURSO_FORM) },
+                    aoEditar = { curso -> nav.currentBackStackEntry?.savedStateHandle?.set("cursoEdicao", curso); nav.navigate(Rotas.ADM_CURSO_FORM) }
+                )
+            }
+            composable(Rotas.ADM_CURSO_FORM) {
+                val curso = nav.previousBackStackEntry?.savedStateHandle?.get<CursoAdm>("cursoEdicao")
+                val telaLista = remember(nav) { nav.getBackStackEntry(Rotas.ADM_CURSOS) }
+                val vm = viewModel<CursosAdminViewModel>(viewModelStoreOwner = telaLista, factory = vmFactory { CursosAdminViewModel(c.admin) })
+                FormularioCursoAdminScreen(vm, curso, aoVoltar = { nav.popBackStack() }, aoConcluir = { nav.popBackStack() })
             }
             composable(Rotas.ADM_TAREFAS) {
                 val vm = viewModel<LoadViewModel<List<TarefaAdm>>>(factory = vmFactory { LoadViewModel { c.admin.tarefas() } })
@@ -166,6 +240,8 @@ fun AppNav() {
                     aoRelatorios = { nav.navigate(Rotas.ADM_RELATORIOS) },
                     aoNotificacoes = { nav.navigate(Rotas.ADM_NOTIF) },
                     aoConfig = { nav.navigate(Rotas.ADM_CONFIG) },
+                    aoCursos = { nav.navigate(Rotas.ADM_CURSOS) },
+                    aoTarefas = { nav.navigate(Rotas.ADM_TAREFAS) },
                     aoSair = { sair() }
                 )
             }

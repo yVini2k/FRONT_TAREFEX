@@ -28,6 +28,7 @@ fun DashboardScreen(vm: LoadViewModel<DashboardData>, aoVerProgresso: () -> Unit
     val state by vm.state.collectAsState()
     val dados = (state as? UiState.Success)?.data
     TelaPadrao("Olá, ${dados?.usuario?.nome ?: "Aprendiz"}!", dados?.usuario?.cargo) {
+        AvisoDadosDemonstrativos("Resumo de tarefas, atividades e progresso desta página ainda contém dados demonstrativos.")
         EstadoTela(state, vm::carregar) { d ->
             TarefexCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {

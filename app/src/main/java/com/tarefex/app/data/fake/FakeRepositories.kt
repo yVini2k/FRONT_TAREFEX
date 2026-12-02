@@ -21,6 +21,7 @@ class FakeAuthRepository : AuthRepository {
     override fun logout() { logado = false; admin = false }
     override fun estaLogado() = logado
     override fun ehAdmin() = admin
+    override fun usuarioId() = if (logado) usuarioFalso.id else null
 }
 
 class FakeUsuarioRepository : UsuarioRepository {
@@ -58,15 +59,62 @@ class FakeTarefasRepository : TarefasRepository {
 }
 
 class FakeCursosRepository : CursosRepository {
+    private val compras = mutableMapOf<String, CompraCurso>()
+    private val catalogo = listOf(
+        Curso("1", "Excel de Básico ao Avançado", "Ferramentas", 40, true, "Aprenda a trabalhar com planilhas e dados.", tipo = "VIDEO", xpRecompensa = 50, gratuito = true, possuiAcesso = true),
+        Curso("2", "Comunicação e Oratória", "Soft skills", 10, true, "Desenvolva sua comunicação profissional.", tipo = "VIDEO", xpRecompensa = 30, gratuito = true, possuiAcesso = true),
+        Curso("3", "Gestão de Tempo", "Produtividade", 0, true, "Organize sua rotina e prioridades.", tipo = "VIDEO", xpRecompensa = 40, gratuito = false, precoCentavos = 4990, possuiAcesso = false),
+        Curso("4", "TESTE - Fundamentos de Banco de Dados", "Banco de Dados", 0, false, "Curso pago utilizado para validar o sistema de compras.", tipo = "VIDEO", gratuito = false, precoCentavos = 4990, possuiAcesso = false),
+        Curso("5", "Liderança para Iniciantes", "Soft skills", 0, false, "Fundamentos de liderança para equipes.", tipo = "VIDEO", gratuito = true, possuiAcesso = true)
+    )
+
     override suspend fun listar(): Result<List<Curso>> {
         delay(300)
-        return Result.success(listOf(
-            Curso("1", "Excel de Básico ao Avançado", "Ferramentas", 40, true),
-            Curso("2", "Comunicação e Oratória", "Soft skills", 10, true),
-            Curso("3", "Gestão de Tempo", "Produtividade", 0, true),
-            Curso("4", "Power BI para Iniciantes", "Dados", 0, false),
-            Curso("5", "Liderança para Iniciantes", "Soft skills", 0, false)
-        ))
+        return Result.success(catalogo.map { curso ->
+            curso.copy(possuiAcesso = curso.gratuito || compras[curso.id]?.status == StatusCompraCurso.PAGO)
+        })
+    }
+
+    override suspend fun buscar(id: String): Result<Curso> = listar().fold(
+        { cursos -> cursos.firstOrNull { it.id == id }?.let { Result.success(it) } ?: Result.failure(NoSuchElementException("Curso não encontrado.")) },
+        { Result.failure(it) }
+    )
+
+    override suspend fun iniciarCheckout(id: String, precoCentavos: Int?, moeda: String): Result<CheckoutCursoLocal> {
+        delay(250)
+        val curso = catalogo.firstOrNull { it.id == id }
+            ?: return Result.failure(NoSuchElementException("Curso não encontrado."))
+        if (curso.gratuito) return Result.failure(IllegalArgumentException("Este curso é gratuito e não precisa de compra."))
+        compras[id]?.takeIf { it.status == StatusCompraCurso.PAGO }?.let {
+            return Result.failure(IllegalStateException("Você já tem acesso a este curso."))
+        }
+        val compra = CompraCurso(
+            id = "demo-${id}-${System.currentTimeMillis()}",
+            cursoId = id,
+            precoCentavos = precoCentavos ?: curso.precoCentavos ?: 0,
+            moeda = moeda,
+            status = StatusCompraCurso.AGUARDANDO_PAGAMENTO
+        )
+        compras[id] = compra
+        return Result.success(CheckoutCursoLocal(compra, "Esta é uma demonstração local. Nenhum pagamento real foi realizado."))
+    }
+
+    override suspend fun consultarCompra(id: String): Result<CompraCurso> {
+        delay(100)
+        return compras.values.firstOrNull { it.id == id }?.let { Result.success(it) }
+            ?: Result.failure(NoSuchElementException("Compra não encontrada nesta sessão."))
+    }
+
+    suspend fun atualizarStatusDemo(compraId: String, status: StatusCompraCurso): Result<CompraCurso> {
+        val cursoId = compras.entries.firstOrNull { it.value.id == compraId }?.key
+            ?: return Result.failure(NoSuchElementException("Compra não encontrada."))
+        if (status == StatusCompraCurso.AGUARDANDO_PAGAMENTO) {
+            return Result.failure(IllegalArgumentException("Escolha um estado final para a demonstração."))
+        }
+        return compras[cursoId]!!.copy(status = status).let {
+            compras[cursoId] = it
+            Result.success(it)
+        }
     }
 }
 

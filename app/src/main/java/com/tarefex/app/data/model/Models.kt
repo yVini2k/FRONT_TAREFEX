@@ -13,7 +13,36 @@ data class Tarefa(
 
 data class Curso(
     val id: String, val titulo: String, val categoria: String,
-    val progresso: Int, val recomendado: Boolean
+    val progresso: Int, val recomendado: Boolean,
+    val descricao: String = "",
+    val url: String? = null,
+    val thumbnail: String? = null,
+    val tipo: String = "VIDEO",
+    val xpRecompensa: Int = 0,
+    val ativo: Boolean = true,
+    val dataCriacao: String? = null,
+    val gratuito: Boolean = true,
+    val precoCentavos: Int? = null,
+    val moeda: String = "BRL",
+    val status: String = "PUBLICADO",
+    val dataAtualizacao: String? = null,
+    val possuiAcesso: Boolean = gratuito
+)
+
+enum class StatusCompraCurso { AGUARDANDO_PAGAMENTO, PAGO, FALHOU, EXPIRADO, REEMBOLSADO }
+
+data class CompraCurso(
+    val id: String,
+    val cursoId: String,
+    val precoCentavos: Int,
+    val moeda: String = "BRL",
+    val status: StatusCompraCurso
+)
+
+data class CheckoutCursoLocal(
+    val compra: CompraCurso,
+    val mensagem: String,
+    val checkoutUrl: String? = null
 )
 
 data class Recompensa(

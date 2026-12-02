@@ -2,18 +2,25 @@ package com.tarefex.app.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -24,36 +31,173 @@ import com.tarefex.app.data.model.*
 import com.tarefex.app.ui.components.*
 import com.tarefex.app.ui.theme.*
 import com.tarefex.app.viewmodel.*
+import android.graphics.BitmapFactory
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.net.URL
 
 @Composable
-fun CursosAdminScreen(vm: LoadViewModel<List<CursoAdm>>) {
+fun CursosAdminScreen(vm: CursosAdminViewModel, aoNovo: () -> Unit, aoEditar: (CursoAdm) -> Unit) {
     val state by vm.state.collectAsState()
     var busca by remember { mutableStateOf("") }
+    var excluir by remember { mutableStateOf<CursoAdm?>(null) }
+    var categoriaFiltro by remember { mutableStateOf("Todas") }
+    var acessoFiltro by remember { mutableStateOf("Todos") }
     TelaAdmin("Cursos", "Gerencie conteúdos e certificados") {
         OutlinedTextField(
             busca, { busca = it }, Modifier.fillMaxWidth(), singleLine = true,
             placeholder = { Text("Buscar curso...") }, shape = RoundedCornerShape(12.dp)
         )
         Button(
-            onClick = { /* TODO: tela de criar curso (não veio no Figma) */ },
+            onClick = aoNovo,
             modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(12.dp),
             colors = ButtonDefaults.buttonColors(containerColor = Navy)
         ) { Text("+ Criar novo curso") }
         EstadoTela(state, vm::carregar) { lista ->
+            val categorias = listOf("Todas") + lista.map { it.categoria }.filter { it.isNotBlank() }.distinct().sorted()
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                categorias.forEach { categoria -> FilterChip(categoriaFiltro == categoria, { categoriaFiltro = categoria }, label = { Text(categoria) }) }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("Todos", "Gratuitos", "Pagos").forEach { tipo -> FilterChip(acessoFiltro == tipo, { acessoFiltro = tipo }, label = { Text(tipo) }) }
+            }
             TarefexCard {
-                lista.filter { busca.isBlank() || it.titulo.contains(busca, true) }.forEach { c ->
+                val filtrados = lista.filter { curso ->
+                    (busca.isBlank() || curso.titulo.contains(busca, true) || curso.categoria.contains(busca, true)) &&
+                        (categoriaFiltro == "Todas" || curso.categoria == categoriaFiltro) &&
+                        (acessoFiltro == "Todos" || (acessoFiltro == "Gratuitos" && curso.gratuito) || (acessoFiltro == "Pagos" && !curso.gratuito))
+                }
+                filtrados.forEach { c ->
                     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                        ImagemCapaCurso(c.thumbnail, Modifier.fillMaxWidth().height(132.dp))
+                        Spacer(Modifier.height(8.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text(c.titulo, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                                Text(c.detalhe, fontSize = 11.sp, color = TextoSuave)
+                                Text("${c.detalhe} · ${if (c.ativo) "Publicado" else "Inativo"}", fontSize = 11.sp, color = TextoSuave)
                             }
-                            Text("${c.progresso}%", fontSize = 12.sp, color = Roxo)
+                            Text(if (c.gratuito) "Gratuito" else precoCursoAdm(c.precoCentavos), fontSize = 12.sp, color = Roxo, fontWeight = FontWeight.Bold)
                         }
-                        Spacer(Modifier.height(6.dp))
-                        BarraProgresso(c.progresso, Roxo)
+                        if (c.descricao.isNotBlank()) Text(c.descricao, fontSize = 12.sp, color = TextoSuave)
+                        Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
+                            TextButton(onClick = { aoEditar(c) }) { Text("Editar") }
+                            TextButton(onClick = { excluir = c }) { Text("Excluir", color = MaterialTheme.colorScheme.error) }
+                        }
+                    }
+                    HorizontalDivider(color = Borda)
+                }
+                if (filtrados.isEmpty()) Text("Nenhum curso corresponde aos filtros.", color = TextoSuave)
+            }
+        }
+    }
+
+    excluir?.let { curso ->
+        AlertDialog(
+            onDismissRequest = { excluir = null },
+            title = { Text("Excluir curso") },
+            text = { Text("Deseja desativar \"${curso.titulo}\" no catálogo?") },
+            confirmButton = { TextButton(onClick = { vm.excluir(curso.id) { excluir = null } }) { Text("Excluir", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { excluir = null }) { Text("Cancelar") } }
+        )
+    }
+}
+
+@Composable
+fun FormularioCursoAdminScreen(vm: CursosAdminViewModel, curso: CursoAdm?, aoVoltar: () -> Unit, aoConcluir: () -> Unit) {
+    var titulo by remember(curso?.id) { mutableStateOf(curso?.titulo.orEmpty()) }
+    var descricao by remember(curso?.id) { mutableStateOf(curso?.descricao.orEmpty()) }
+    var categoria by remember(curso?.id) { mutableStateOf(curso?.detalhe?.substringBefore(" · ").orEmpty()) }
+    var gratuito by remember(curso?.id) { mutableStateOf(curso?.gratuito ?: true) }
+    var preco by remember(curso?.id) { mutableStateOf(curso?.precoCentavos?.let { "%.2f".format(java.util.Locale.US, it / 100.0) }.orEmpty()) }
+    var tipo by remember(curso?.id) { mutableStateOf(curso?.tipo ?: "VIDEO") }
+    var url by remember(curso?.id) { mutableStateOf(curso?.url.orEmpty()) }
+    var thumbnail by remember(curso?.id) { mutableStateOf(curso?.thumbnail.orEmpty()) }
+    var xp by remember(curso?.id) { mutableStateOf(curso?.xpRecompensa?.toString() ?: "0") }
+    var ativo by remember(curso?.id) { mutableStateOf(curso?.ativo ?: true) }
+    var status by remember(curso?.id) { mutableStateOf(curso?.status ?: "PUBLICADO") }
+
+    TelaAdmin(if (curso == null) "Novo curso" else "Editar curso", "Informações e acesso ao conteúdo", aoVoltar) {
+            TarefexCard {
+                Text("Informações do curso", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Navy)
+                OutlinedTextField(titulo, { titulo = it }, label = { Text("Título") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                OutlinedTextField(descricao, { descricao = it }, label = { Text("Descrição") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
+                OutlinedTextField(categoria, { categoria = it }, label = { Text("Categoria") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                Text("Formato do conteúdo", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Navy)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("VIDEO", "TEXTO", "DOCUMENTO").forEach { formato ->
+                        FilterChip(tipo == formato, { tipo = formato }, label = { Text(formato) })
                     }
                 }
+                OutlinedTextField(xp, { xp = it.filter(Char::isDigit) }, label = { Text("XP de conclusão") }, modifier = Modifier.fillMaxWidth(), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                Spacer(Modifier.height(6.dp))
+                Text("Modelo de acesso", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Navy)
+                Text("Escolha se o aprendiz acessa sem custo ou compra o curso.", fontSize = 11.sp, color = TextoSuave)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = gratuito, onClick = { gratuito = true; preco = "" }, label = { Text("Gratuito") })
+                    FilterChip(selected = !gratuito, onClick = { gratuito = false }, label = { Text("Pago") })
+                }
+                if (!gratuito) OutlinedTextField(
+                    preco, { preco = it }, label = { Text("Valor do curso") }, prefix = { Text("R$ ") },
+                    supportingText = { Text("Pagamento único. O parcelamento será definido pela integração do Stripe.") },
+                    modifier = Modifier.fillMaxWidth(), singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                )
+                Spacer(Modifier.height(8.dp))
+                Text("Conteúdo e publicação", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Navy)
+                OutlinedTextField(thumbnail, { thumbnail = it }, label = { Text("URL da imagem de capa") }, supportingText = { Text("Use um endereço público de imagem, como HTTPS.") }, modifier = Modifier.fillMaxWidth(), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
+                ImagemCapaCurso(thumbnail, Modifier.fillMaxWidth().height(150.dp))
+                OutlinedTextField(url, { url = it }, label = { Text("Link do conteúdo") }, supportingText = { Text("Esse endereço só deve ser liberado ao aprendiz com acesso.") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("PUBLICADO", "RASCUNHO").forEach { opcao -> FilterChip(status == opcao, { status = opcao }, label = { Text(opcao) }) }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = ativo, onCheckedChange = { ativo = it })
+                    Column {
+                        Text("Curso publicado")
+                        Text("Cursos inativos não aparecem no catálogo do aprendiz.", color = TextoSuave, fontSize = 10.sp)
+                    }
+                }
+                vm.erro?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
+                Button(
+                    onClick = {
+                        val centavos = if (gratuito) null else preco.replace(',', '.').toBigDecimalOrNull()?.movePointRight(2)?.toInt()
+                        vm.salvar(curso?.id, CursoAdmForm(
+                            titulo = titulo.trim(), descricao = descricao.trim(), url = url.trim().ifBlank { null },
+                            thumbnail = thumbnail.trim().ifBlank { null }, tipo = tipo, xpRecompensa = xp.toIntOrNull() ?: 0,
+                            ativo = ativo, categoria = categoria.trim(), gratuito = gratuito, precoCentavos = centavos,
+                            moeda = "BRL", status = status
+                        ), aoConcluir)
+                    }, enabled = !vm.carregando, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Navy)
+                ) { Text(if (vm.carregando) "Salvando..." else "Salvar curso") }
+            }
+    }
+}
+
+private fun precoCursoAdm(centavos: Int?): String = centavos?.let {
+    java.text.NumberFormat.getCurrencyInstance(java.util.Locale("pt", "BR")).format(it / 100.0)
+} ?: "Preço inválido"
+
+@Composable
+fun ImagemCapaCurso(url: String?, modifier: Modifier = Modifier) {
+    var imagem by remember(url) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    LaunchedEffect(url) {
+        imagem = if (url.isNullOrBlank() || !url.startsWith("https://")) null else withContext(Dispatchers.IO) {
+            runCatching {
+                (URL(url).openConnection() as java.net.HttpURLConnection).run {
+                    connectTimeout = 5000
+                    readTimeout = 5000
+                    inputStream.use(BitmapFactory::decodeStream)
+                }
+            }.getOrNull()
+        }
+    }
+    if (imagem != null) {
+        Image(imagem!!.asImageBitmap(), contentDescription = "Imagem de capa do curso", modifier = modifier, contentScale = ContentScale.Crop)
+    } else {
+        Box(modifier.background(Color(0xFFECE8F5)), contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(Icons.Filled.Image, contentDescription = null, tint = TextoSuave, modifier = Modifier.size(30.dp))
+                Text(if (url.isNullOrBlank()) "Prévia da capa" else "Não foi possível carregar a imagem", color = TextoSuave, fontSize = 11.sp)
             }
         }
     }
@@ -63,12 +207,8 @@ fun CursosAdminScreen(vm: LoadViewModel<List<CursoAdm>>) {
 fun TarefasAdminScreen(vm: LoadViewModel<List<TarefaAdm>>) {
     val state by vm.state.collectAsState()
     var aba by remember { mutableIntStateOf(0) }
-    TelaAdmin("Tarefas", "Crie e acompanhe as tarefas da equipe") {
-        Button(
-            onClick = { /* TODO: tela de criar tarefa (não veio no Figma) */ },
-            modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(12.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = Navy)
-        ) { Text("+ Criar tarefa") }
+    TelaAdmin("Tarefas", "Acompanhe as tarefas da equipe") {
+        AvisoDadosDemonstrativos("Esta lista é demonstrativa. A API ainda não disponibiliza rotas para listar ou cadastrar tarefas.")
         EstadoTela(state, vm::carregar) { todas ->
             val pend = todas.filter { !it.concluida }; val conc = todas.filter { it.concluida }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -89,12 +229,14 @@ fun TarefasAdminScreen(vm: LoadViewModel<List<TarefaAdm>>) {
 }
 
 @Composable
-fun MaisAdminScreen(aoRelatorios: () -> Unit, aoNotificacoes: () -> Unit, aoConfig: () -> Unit, aoSair: () -> Unit) {
+fun MaisAdminScreen(aoRelatorios: () -> Unit, aoNotificacoes: () -> Unit, aoConfig: () -> Unit, aoCursos: () -> Unit, aoTarefas: () -> Unit, aoSair: () -> Unit) {
     TelaAdmin("Mais", "Outras áreas do sistema") {
         TarefexCard {
             ItemMenu("Relatórios", "Participação e evolução", aoRelatorios)
             ItemMenu("Notificações", "Avisos e atualizações", aoNotificacoes)
             ItemMenu("Configurações", "Preferências e segurança do sistema", aoConfig)
+            ItemMenu("Gerenciar cursos", "Adicione, edite ou remova cursos", aoCursos)
+            ItemMenu("Gerenciar tarefas", "Lista demonstrativa; cadastro depende da API", aoTarefas)
         }
         OutlinedButton(onClick = aoSair, Modifier.fillMaxWidth()) { Text("Sair") }
     }
@@ -115,13 +257,7 @@ private fun ItemMenu(titulo: String, detalhe: String, aoClicar: () -> Unit) {
 fun ConfiguracoesScreen(aoVoltar: () -> Unit) {
     TelaAdmin("Configurações", "Preferências e segurança do sistema", aoVoltar) {
         TarefexCard {
-            // TODO: ligar cada item a sua tela quando existirem
-            ItemMenu("Gerenciar cursos", "Adicione, edite ou remova cursos", {})
-            ItemMenu("Gerenciar tarefas", "Crie e organize tarefas", {})
-            ItemMenu("Benefícios e recompensas", "Configure regras de pontos", {})
-            ItemMenu("Notificações", "Controle os avisos enviados", {})
-            ItemMenu("Integrações", "Conecte outros sistemas", {})
-            ItemMenu("Backup e segurança", "Rotinas e acessos", {})
+            Text("Algumas opções administrativas ainda aguardam rotas próprias na API.", color = TextoSuave, fontSize = 12.sp)
         }
         SecaoTitulo("Informações do sistema")
         TarefexCard {
@@ -142,6 +278,7 @@ fun NotificacoesScreen(vm: LoadViewModel<List<NotificacaoAdm>>, aoVoltar: () -> 
     val state by vm.state.collectAsState()
     var aba by remember { mutableIntStateOf(0) }
     TelaAdmin("Notificações", "Acompanhe eventos importantes", aoVoltar) {
+        AvisoDadosDemonstrativos("Estas notificações são exemplos locais e não representam eventos atuais da API.")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("Todas", "Sistema", "Usuários").forEachIndexed { i, t -> FilterChip(aba == i, { aba = i }, label = { Text(t) }) }
         }
@@ -166,6 +303,7 @@ fun NotificacoesScreen(vm: LoadViewModel<List<NotificacaoAdm>>, aoVoltar: () -> 
 fun RelatoriosScreen(vm: RelatorioViewModel, aoVoltar: () -> Unit) {
     val state by vm.state.collectAsState()
     TelaAdmin("Relatórios", "Indicadores de participação e evolução", aoVoltar) {
+        AvisoDadosDemonstrativos("Este relatório é demonstrativo e ainda não consulta os dados reais da API.")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(7, 30, 90).forEach { d -> FilterChip(vm.dias == d, { vm.trocarPeriodo(d) }, label = { Text("$d dias") }) }
         }
@@ -220,9 +358,19 @@ fun CadastroScreen(vm: CadastroViewModel, aoConcluir: () -> Unit, aoVoltar: () -
             Spacer(Modifier.height(12.dp))
             Text("Tipo de usuário", fontSize = 12.sp, color = TextoSuave)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("Estagiário", "Aprendiz", "Administrador").forEach { t ->
+                listOf("Estagiário", "Aprendiz", "Gestor").forEach { t ->
                     FilterChip(vm.tipo == t, { vm.tipo = t }, label = { Text(t, fontSize = 12.sp) })
                 }
+            }
+            if (vm.tipo == "Gestor") {
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(vm.cargo, { vm.cargo = it }, Modifier.fillMaxWidth(), singleLine = true,
+                    label = { Text("Cargo do gestor") })
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(vm.departamento, { vm.departamento = it }, Modifier.fillMaxWidth(), singleLine = true,
+                    label = { Text("Departamento") })
+                Spacer(Modifier.height(8.dp))
+                Text("Nível de acesso: ${vm.nivelAcesso}", color = TextoSuave, fontSize = 12.sp)
             }
             vm.erro?.let { Spacer(Modifier.height(8.dp)); Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
             Spacer(Modifier.height(12.dp))

@@ -23,6 +23,7 @@ import com.tarefex.app.viewmodel.LoadViewModel
 fun ProgressoScreen(vm: LoadViewModel<Progresso>) {
     val state by vm.state.collectAsState()
     TelaPadrao("Progresso") {
+        AvisoDadosDemonstrativos("O histórico, a sequência e o percentual de progresso ainda usam dados demonstrativos.")
         EstadoTela(state, vm::carregar) { p ->
             TarefexCard {
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {

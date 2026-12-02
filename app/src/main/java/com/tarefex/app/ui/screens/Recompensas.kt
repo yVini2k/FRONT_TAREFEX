@@ -16,13 +16,19 @@ import com.tarefex.app.ui.theme.*
 import com.tarefex.app.viewmodel.LoadViewModel
 
 @Composable
-fun RecompensasScreen(vm: LoadViewModel<List<Recompensa>>, saldo: Int, aoResgatar: (String) -> Unit) {
+fun RecompensasScreen(
+    vm: LoadViewModel<List<Recompensa>>,
+    saldo: Int,
+    aoResgatar: (String) -> Unit,
+    erroAcao: String? = null
+) {
     val state by vm.state.collectAsState()
     TelaPadrao("Recompensas") {
         TarefexCard {
             Text("Você tem", fontSize = 12.sp, color = TextoSuave)
             Text("${saldo.fmt()} pts", fontSize = 26.sp, fontWeight = FontWeight.Bold)
         }
+        erroAcao?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
         EstadoTela(state, vm::carregar) { lista ->
             TarefexCard {
                 lista.filter { !it.resgatada }.forEach { r ->

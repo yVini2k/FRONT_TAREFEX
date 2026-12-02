@@ -64,6 +64,17 @@ fun TarefexCard(modifier: Modifier = Modifier, conteudo: @Composable ColumnScope
 }
 
 @Composable
+fun AvisoDadosDemonstrativos(texto: String = "Esta área usa dados demonstrativos e ainda não está sincronizada com a API.") {
+    Surface(
+        color = Color(0xFFFFF4D6),
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, Color(0xFFE7D49B))
+    ) {
+        Text(texto, Modifier.fillMaxWidth().padding(12.dp), color = Navy, fontSize = 12.sp)
+    }
+}
+
+@Composable
 fun SecaoTitulo(texto: String, acao: String? = null, aoClicar: () -> Unit = {}) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(texto, Modifier.weight(1f), fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Navy)

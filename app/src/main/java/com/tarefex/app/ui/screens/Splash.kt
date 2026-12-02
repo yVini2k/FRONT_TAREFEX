@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
+import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
@@ -14,6 +16,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tarefex.app.ui.theme.*
+import com.example.tarefex_front.R
 import kotlinx.coroutines.delay
 
 @Composable
@@ -23,11 +26,7 @@ fun SplashScreen(aoTerminar: () -> Unit) {
         Modifier.fillMaxSize().background(Navy).padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center
     ) {
-        // TODO: trocar por o logo exportado do Figma (res/drawable/logo_tarefex.svg)
-        Row {
-            Text("TAREFE", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Bold)
-            Text("X", color = Verde, fontSize = 34.sp, fontWeight = FontWeight.Bold)
-        }
+        Image(painterResource(R.drawable.ic_launcher_foreground), contentDescription = "Logo Tarefex", modifier = Modifier.size(96.dp))
         Spacer(Modifier.height(12.dp))
         Text("Tarefas de hoje,\nconquistas de amanhã.", color = Color.White.copy(alpha = .7f),
             textAlign = TextAlign.Center, fontSize = 14.sp)

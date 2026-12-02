@@ -18,6 +18,11 @@ fun TarefasScreen(vm: TarefasViewModel) {
     val state by vm.state.collectAsState()
     var aba by remember { mutableIntStateOf(0) }
     TelaPadrao("Tarefas") {
+        AvisoDadosDemonstrativos("As tarefas ainda usam dados demonstrativos. A API não oferece estas rotas neste momento.")
+        vm.erroAcao?.let { erro ->
+            Text(erro, color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
+            TextButton(onClick = { vm.limparErroAcao() }) { Text("Fechar") }
+        }
         EstadoTela(state, vm::carregar) { todas ->
             val pendentes = todas.filter { !it.concluida }
             val concluidas = todas.filter { it.concluida }
@@ -28,7 +33,7 @@ fun TarefasScreen(vm: TarefasViewModel) {
             TarefexCard {
                 (if (aba == 0) pendentes else concluidas).forEach { t ->
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(t.concluida, { if (!t.concluida) vm.concluir(t.id) },
+                        Checkbox(t.concluida, { if (!t.concluida) vm.concluir(t.id) }, enabled = vm.processandoId != t.id,
                             colors = CheckboxDefaults.colors(checkedColor = Verde))
                         Column(Modifier.weight(1f)) {
                             Text(t.titulo, fontSize = 14.sp,

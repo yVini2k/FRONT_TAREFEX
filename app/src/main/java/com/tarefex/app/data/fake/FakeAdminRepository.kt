@@ -6,6 +6,13 @@ import kotlinx.coroutines.delay
 
 class FakeAdminRepository : AdminRepository {
 
+    private val listaCursos = mutableListOf(
+        CursoAdm("1", "Excel do Básico ao Avançado", "Ferramentas", 88, "Aprenda Excel do básico ao avançado.", true, thumbnail = null, categoria = "Ferramentas"),
+        CursoAdm("2", "Comunicação e Oratória", "Soft skills", 38, "Desenvolva a comunicação profissional.", true, thumbnail = null, categoria = "Soft skills"),
+        CursoAdm("3", "Gestão do Tempo", "Produtividade", 0, "Organização e produtividade.", false, 4990, categoria = "Produtividade"),
+        CursoAdm("4", "TESTE - Fundamentos de Banco de Dados", "Banco de Dados", 0, "Curso pago utilizado para validar o sistema de compras.", false, 4990, categoria = "Banco de Dados")
+    )
+
     private val usuarios = mutableListOf(
         u("1", "Ana Clara Souza", "ana.souza@empresa.com", "Estagiário", "Desenvolvimento", 5, 1250, 450, 68),
         u("2", "Bruno Lima", "bruno.lima@empresa.com", "Aprendiz", "Administrativo", 4, 980, 320, 55),
@@ -45,6 +52,12 @@ class FakeAdminRepository : AdminRepository {
         return usuarios.firstOrNull { it.id == id }?.let { Result.success(it) }
             ?: Result.failure(Exception("Usuário não encontrado"))
     }
+    override suspend fun atualizarUsuario(id: String, nome: String, email: String): Result<Unit> {
+        val indice = usuarios.indexOfFirst { it.id == id }
+        if (indice < 0) return Result.failure(NoSuchElementException("Usuário não encontrado."))
+        usuarios[indice] = usuarios[indice].copy(nome = nome.trim(), email = email.trim())
+        return Result.success(Unit)
+    }
     override suspend fun criarUsuario(novo: NovoUsuario): Result<Unit> {
         delay(600)
         usuarios.add(u((usuarios.size + 1).toString(), novo.nome, novo.email, novo.tipo, "Geral", 1, 0, 0, 0))
@@ -52,14 +65,33 @@ class FakeAdminRepository : AdminRepository {
     }
     override suspend fun cursos(): Result<List<CursoAdm>> {
         delay(300)
-        return Result.success(listOf(
-            CursoAdm("1", "Excel do Básico ao Avançado", "8h · 1 certificado · 22 inscritos", 88),
-            CursoAdm("2", "Comunicação e Oratória", "6h · 1 certificado · 18 inscritos", 38),
-            CursoAdm("3", "Gestão do Tempo", "4h · 1 certificado · 30 inscritos", 0),
-            CursoAdm("4", "Liderança para Iniciantes", "5h · 1 certificado · 12 inscritos", 0),
-            CursoAdm("5", "Marketing Digital", "10h · 1 certificado · 9 inscritos", 0)
-        ))
+        return Result.success(listaCursos.toList())
     }
+    override suspend fun criarCurso(form: CursoAdmForm): Result<CursoAdm> {
+        delay(250)
+        val novo = cursoDemo((listaCursos.maxOfOrNull { it.id.toIntOrNull() ?: 0 } ?: 0) + 1, form)
+        listaCursos.add(novo)
+        return Result.success(novo)
+    }
+    override suspend fun atualizarCurso(id: String, form: CursoAdmForm): Result<CursoAdm> {
+        delay(250)
+        val indice = listaCursos.indexOfFirst { it.id == id }
+        if (indice < 0) return Result.failure(NoSuchElementException("Curso não encontrado."))
+        val atualizado = cursoDemo(id.toIntOrNull() ?: 0, form, listaCursos[indice].progresso)
+        listaCursos[indice] = atualizado
+        return Result.success(atualizado)
+    }
+    override suspend fun excluirCurso(id: String): Result<Unit> {
+        delay(200)
+        val removido = listaCursos.removeAll { it.id == id }
+        return if (removido) Result.success(Unit) else Result.failure(NoSuchElementException("Curso não encontrado."))
+    }
+
+    private fun cursoDemo(id: Int, form: CursoAdmForm, progresso: Int = 0) = CursoAdm(
+        id.toString(), form.titulo, form.categoria, progresso,
+        form.descricao, form.gratuito, form.precoCentavos, form.moeda, form.url, form.ativo,
+        form.thumbnail, form.tipo, form.xpRecompensa, form.categoria, form.status
+    )
     override suspend fun tarefas(): Result<List<TarefaAdm>> {
         delay(300)
         return Result.success(listOf(
